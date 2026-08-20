@@ -35,6 +35,18 @@ def test_scoring_penalizes_short_deadline_and_false_positive():
     assert result.recommendation == "Descartar"
 
 
+def test_scoring_uses_seace_datetime_deadline():
+    result = score_opportunity(
+        {
+            "title": "Compra de panel solar",
+            "deadline": "19/05/2026 23:59:00",
+        },
+        today=date(2026, 5, 18),
+    )
+
+    assert result.final_score == 30
+
+
 def test_scoring_tolerates_seace_amount_placeholders():
     result = score_opportunity({"title": "Compra de panel solar", "estimated_amount": "---"})
 

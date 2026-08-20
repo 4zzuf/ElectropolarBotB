@@ -66,6 +66,8 @@ def save_processed_opportunity(
     db_opportunity.priority = classification.priority
     db_opportunity.score = score.final_score
     db_opportunity.seace_url = _clean(raw.get("seace_url"))
+    db_opportunity.requirement_url = _clean(raw.get("requirement_url"))
+    db_opportunity.quote_url = _clean(raw.get("quote_url"))
     if classification.discarded:
         db_opportunity.status = "descartada"
 

@@ -24,6 +24,8 @@ def test_save_processed_opportunity_deduplicates_by_seace_code():
         "entity_name": "Municipalidad",
         "estimated_amount": "S/ 55,000.00",
         "publication_date": "22/05/2026",
+        "requirement_url": "https://prod6.seace.gob.pe/requerimiento.pdf",
+        "quote_url": "https://prod6.seace.gob.pe/buscador-publico/contrataciones/1",
     }
     classification = ClassificationResult(
         priority="alta",
@@ -38,7 +40,10 @@ def test_save_processed_opportunity_deduplicates_by_seace_code():
 
     assert first.created is True
     assert second.created is False
-    assert session.scalar(select(Opportunity).where(Opportunity.seace_code == "LP-001-2026")).score == 80
+    saved = session.scalar(select(Opportunity).where(Opportunity.seace_code == "LP-001-2026"))
+    assert saved.score == 80
+    assert saved.requirement_url == "https://prod6.seace.gob.pe/requerimiento.pdf"
+    assert saved.quote_url == "https://prod6.seace.gob.pe/buscador-publico/contrataciones/1"
     assert len(session.scalars(select(Opportunity)).all()) == 1
 
 

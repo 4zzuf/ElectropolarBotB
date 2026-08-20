@@ -31,6 +31,8 @@ class Opportunity(Base):
     priority: Mapped[str] = mapped_column(String(40), default="baja", index=True)
     score: Mapped[int] = mapped_column(default=0)
     seace_url: Mapped[str | None] = mapped_column(Text)
+    requirement_url: Mapped[str | None] = mapped_column(Text)
+    quote_url: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

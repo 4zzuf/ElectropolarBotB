@@ -14,6 +14,20 @@ def test_build_action_keyboard_includes_seace_url():
     assert keyboard.inline_keyboard[0][0].url == "https://example.com"
 
 
+def test_build_action_keyboard_prioritizes_requirement_and_quote_urls():
+    keyboard = build_action_keyboard(
+        seace_url="https://example.com/ficha",
+        requirement_url="https://example.com/requerimiento.pdf",
+        quote_url="https://example.com/cotizar",
+    )
+
+    assert keyboard is not None
+    assert [button.url for row in keyboard.inline_keyboard for button in row] == [
+        "https://example.com/requerimiento.pdf",
+        "https://example.com/cotizar",
+    ]
+
+
 def test_telegram_notifier_requires_token():
     notifier = TelegramNotifier(token=" ", chat_id="123")
 

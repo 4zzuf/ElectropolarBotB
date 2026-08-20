@@ -48,10 +48,20 @@ class SeaceScraper:
         self.headless = settings.seace_headless if headless is None else headless
 
     def search(self, query: SearchQuery, sources: Iterable[SeaceSource] = PUBLIC_SOURCES) -> list[dict[str, object]]:
-        if settings.seace_source.lower() == "openegocio":
-            return self._search_openegocio(query)
-
         results: list[dict[str, object]] = []
+
+        # 1. Consultar OECE Contratos Menores (<= 8 UIT) si está habilitado
+        if settings.oece_enabled:
+            try:
+                results.extend(self._search_oece_contratos_menores(query))
+            except Exception:
+                logger.exception("No se pudo consultar la fuente OECE Contratos Menores")
+
+        # 2. Consultar SEACE / Openegocio
+        if settings.seace_source.lower() == "openegocio":
+            results.extend(self._search_openegocio(query))
+            return results
+
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=self.headless)
             page = browser.new_page(
@@ -74,6 +84,170 @@ class SeaceScraper:
                 browser.close()
         return results
 
+    def _search_oece_contratos_menores(self, query: SearchQuery) -> list[dict[str, object]]:
+        if not settings.oece_enabled:
+            return []
+        logger.info(
+            "Consultando OECE Contratos Menores (<= 8 UIT): keyword=%s departamento=%s",
+            query.keyword,
+            query.department or "todos",
+        )
+        results: list[dict[str, object]] = []
+        page = 1
+        page_size = max(1, settings.oece_page_size)
+        max_pages = settings.oece_max_pages
+
+        while True:
+            url = f"{settings.oece_base_url.rstrip('/')}/buscadorpublico/contrataciones/buscador"
+            params: dict[str, object] = {
+                "anio": (query.date_to or date.today()).year,
+                "palabra_clave": query.keyword,
+                "page": page,
+                "page_size": page_size,
+            }
+            department = department_code(query.department)
+            if department != "0":
+                params["codigo_departamento"] = department
+
+            payload = self._get_oece_json(url, params=params)
+            if payload is None:
+                break
+            rows = _payload_rows(payload)
+            if rows is None:
+                logger.warning(
+                    "OECE Contratos Menores devolvio formato inesperado: %s; se omite la fuente",
+                    type(payload).__name__,
+                )
+                break
+            for item in rows:
+                if isinstance(item, dict):
+                    contract_id = _first_text(item, "idContrato")
+                    detail = self._fetch_oece_detail(contract_id) if settings.oece_fetch_details else None
+                    files = self._fetch_oece_files(contract_id) if settings.oece_fetch_files else []
+                    results.append(self._normalize_oece_row(item, query, detail=detail, files=files))
+
+            pageable = payload.get("pageable") if isinstance(payload, dict) else {}
+            total = int(pageable.get("totalElements") or len(rows)) if isinstance(pageable, dict) else len(rows)
+            if page * page_size >= total:
+                break
+            if max_pages > 0 and page >= max_pages:
+                break
+            page += 1
+
+        return [item for item in results if self._has_identity(item)]
+
+    def _get_oece_json(self, url: str, params: dict[str, object] | None = None) -> object | None:
+        try:
+            response = requests.get(
+                url,
+                params=params,
+                timeout=settings.seace_request_timeout_seconds,
+                headers=self._oece_headers(),
+            )
+        except requests.RequestException:
+            logger.exception("No se pudo consultar OECE Contratos Menores: %s", url)
+            return None
+
+        if response.status_code == 401:
+            logger.error(
+                "OECE Contratos Menores rechazo la consulta con HTTP 401 en endpoint publico: %s",
+                getattr(response, "url", url),
+            )
+            return None
+        if not response.ok:
+            logger.warning(
+                "OECE Contratos Menores respondio HTTP %s; se omite esta consulta. Respuesta: %s",
+                response.status_code,
+                response.text[:300],
+            )
+            return None
+        try:
+            return response.json()
+        except ValueError:
+            logger.exception("OECE Contratos Menores devolvio JSON invalido: %s", response.url)
+            return None
+
+    def _fetch_oece_detail(self, contract_id: str) -> dict[str, object] | None:
+        if not contract_id:
+            return None
+        url = f"{settings.oece_base_url.rstrip('/')}/buscadorpublico/contrataciones/listar-completo"
+        payload = self._get_oece_json(url, params={"id_contrato": contract_id})
+        return payload if isinstance(payload, dict) else None
+
+    def _fetch_oece_files(self, contract_id: str) -> list[dict[str, object]]:
+        if not contract_id:
+            return []
+        files: list[dict[str, object]] = []
+        base_url = f"{settings.oece_base_url.rstrip('/')}/archivo/archivos-publico/listar-archivos-contrato"
+        for category in (1, 2):
+            payload = self._get_oece_json(f"{base_url}/{contract_id}/{category}")
+            if isinstance(payload, list):
+                files.extend(item for item in payload if isinstance(item, dict))
+        return files
+
+    @staticmethod
+    def _oece_headers() -> dict[str, str]:
+        return {
+            "Accept": "application/json",
+            "Referer": settings.oece_public_base_url,
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            ),
+        }
+
+    @staticmethod
+    def _normalize_oece_row(
+        row: dict[str, object],
+        query: SearchQuery,
+        detail: dict[str, object] | None = None,
+        files: list[dict[str, object]] | None = None,
+    ) -> dict[str, object]:
+        contract = detail.get("uitContratoCompletoProjection") if isinstance(detail, dict) else None
+        contract = contract if isinstance(contract, dict) else {}
+        items = detail.get("uitContratoItemProjectionList") if isinstance(detail, dict) else None
+        items = items if isinstance(items, list) else []
+        first_item = next((item for item in items if isinstance(item, dict)), {})
+
+        id_contrato = _first_text(row, "idContrato") or _first_text(contract, "idContrato")
+        title = _first_text(row, "desObjetoContrato", "objetoContratacion", "descripcion", "titulo") or _first_text(
+            contract,
+            "desObjetoContrato",
+            "desCcmn",
+        )
+        description = _join_unique(
+            title,
+            _first_text(contract, "desCcmn"),
+            _first_text(first_item, "descripcionItem"),
+            _first_text(first_item, "nomCubso"),
+        )
+        code = _first_text(row, "desContratacion", "nomenclatura") or _first_text(contract, "nroDescripcion")
+        state = _first_text(row, "nomEstadoContrato") or _first_text(contract, "nomEstadoContrato")
+        detail_url = f"{settings.oece_public_base_url.rstrip('/')}/{id_contrato}" if id_contrato else settings.oece_public_base_url
+        requirement_url = _oece_requirement_url(files or [])
+        quote_url = detail_url if row.get("cotizar") else None
+
+        return {
+            "source": "oece_contratos_menores",
+            "seace_code": "#".join(part for part in (code, id_contrato) if part) or "OECE-8UIT",
+            "title": title,
+            "description": description or title,
+            "entity_name": _first_text(row, "nomEntidad", "nombreEntidad", "entidad") or _first_text(contract, "nomEntidad"),
+            "region": query.department or _region_from_district(_first_text(first_item, "nomDistrito", "nomDistritoExt")),
+            "object_type": _first_text(row, "nomObjetoContrato", "tipoObjeto", "objeto")
+            or _first_text(contract, "nomObjetoContrato")
+            or "Bien/Servicio",
+            "procedure_type": f"Contratacion Menor (<= 8 UIT){f' - {state}' if state else ''}",
+            "estimated_amount": _first_text(row, "montoEstimado", "valorReferencial", "monto", "precioTotal")
+            or _first_text(first_item, "precioTotal"),
+            "publication_date": _first_text(row, "fecPublica", "fechaPublicacion", "fechaConvocatoria")
+            or _first_text(contract, "fecPublica"),
+            "deadline": _first_text(row, "fecFinCotizacion", "fechaLimiteCotizacion", "fechaFin", "fechaLimite"),
+            "seace_url": detail_url,
+            "requirement_url": requirement_url,
+            "quote_url": quote_url,
+        }
+
     def _search_openegocio(self, query: SearchQuery) -> list[dict[str, object]]:
         results: list[dict[str, object]] = []
         department = department_code(query.department)
@@ -90,19 +264,42 @@ class SeaceScraper:
                 query.department or "todos",
                 query.keyword,
             )
-            response = requests.get(
-                url,
-                timeout=settings.seace_request_timeout_seconds,
-                headers={
-                    "Accept": "application/json",
-                    "User-Agent": (
-                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-                    ),
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
+            try:
+                response = requests.get(
+                    url,
+                    timeout=settings.seace_request_timeout_seconds,
+                    headers={
+                        "Accept": "application/json",
+                        "User-Agent": (
+                            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                            "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                        ),
+                    },
+                )
+            except requests.RequestException:
+                logger.exception(
+                    "No se pudo consultar SEACE OpenNegocio: objeto=%s departamento=%s keyword=%s",
+                    object_code,
+                    query.department or "todos",
+                    query.keyword,
+                )
+                continue
+            if not response.ok:
+                logger.warning(
+                    "SEACE OpenNegocio respondio HTTP %s para objeto=%s; se omite esta consulta. Respuesta: %s",
+                    response.status_code,
+                    object_code,
+                    response.text[:300],
+                )
+                continue
+            try:
+                payload = response.json()
+            except ValueError:
+                logger.exception(
+                    "SEACE OpenNegocio devolvio JSON invalido para objeto=%s; se omite esta consulta",
+                    object_code,
+                )
+                continue
             if not isinstance(payload, list):
                 logger.warning("Respuesta SEACE prod4 inesperada para %s: %s", url, type(payload).__name__)
                 continue
@@ -467,3 +664,40 @@ def _first_text(row: dict[str, object], *keys: str) -> str:
         if text and text != "---":
             return text
     return ""
+
+
+def _payload_rows(payload: object) -> list[object] | None:
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for key in ("data", "items", "results", "content"):
+            value = payload.get(key)
+            if isinstance(value, list):
+                return value
+    return None
+
+
+def _join_unique(*parts: str) -> str:
+    seen: set[str] = set()
+    values: list[str] = []
+    for part in parts:
+        text = str(part or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        values.append(text)
+    return " | ".join(values)
+
+
+def _region_from_district(value: str) -> str:
+    if not value:
+        return ""
+    return value.split("/", 1)[0].strip()
+
+
+def _oece_requirement_url(files: list[dict[str, object]]) -> str | None:
+    for file in files:
+        file_id = _first_text(file, "idContratoArchivo")
+        if file_id:
+            return f"{settings.oece_base_url.rstrip('/')}/archivo/archivos-publico/descargar-archivo-contrato/{file_id}"
+    return None

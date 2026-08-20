@@ -64,12 +64,12 @@ Usa la rama que tenga estos cambios productivos:
 ```bash
 mkdir -p ~/apps
 cd ~/apps
-git clone https://github.com/reequispeachahuan/ElectropolarBot.git
-cd ElectropolarBot
-git checkout modificaciones
+git clone https://github.com/4zzuf/ElectropolarBotB.git
+cd ElectropolarBotB
+git checkout codex/fix-seace-operability
 ```
 
-Si el deploy se hace desde otra rama, reemplaza `modificaciones` por la rama real.
+Si el deploy se hace desde otra rama, reemplaza `codex/fix-seace-operability` por la rama real que contenga estos cambios.
 
 ## 4. Crear configuracion productiva
 
@@ -85,10 +85,17 @@ Cambia como minimo:
 APP_ENV_FILE=.env.production
 POSTGRES_PASSWORD=UNA_CLAVE_LARGA_Y_UNICA
 SEACE_SEARCH_KEYWORDS=solar,panel solar,luminaria solar
-SEACE_DEPARTMENTS=
+SEACE_DEPARTMENTS=CUSCO,PUNO,MADRE DE DIOS,AREQUIPA,APURIMAC,AYACUCHO,MOQUEGUA,TACNA
 SEACE_SOURCE=openegocio
 SEACE_OPENEGOCIO_BASE_URL=https://prod4.seace.gob.pe:8086/api/oportunidades
 SEACE_OBJECT_CODES=62,63,64,65
+OECE_ENABLED=true
+OECE_BASE_URL=https://prod6.seace.gob.pe/v1/s8uit-services
+OECE_PUBLIC_BASE_URL=https://prod6.seace.gob.pe/buscador-publico/contrataciones
+OECE_PAGE_SIZE=50
+OECE_MAX_PAGES=0
+OECE_FETCH_DETAILS=true
+OECE_FETCH_FILES=true
 SEACE_REQUEST_DELAY_SECONDS=2
 SEACE_REQUEST_TIMEOUT_SECONDS=60
 SCAN_INTERVAL_HOURS=3
@@ -99,9 +106,10 @@ TELEGRAM_ENABLED=true
 
 Notas:
 
-- `SEACE_DEPARTMENTS` vacio busca en todo Peru.
+- `SEACE_DEPARTMENTS` queda apuntado al sur y aledanos: Cusco, Puno, Madre de Dios, Arequipa, Apurimac, Ayacucho, Moquegua y Tacna.
 - `SEACE_MAX_PAGES=0` recorre todas las paginas disponibles.
 - `POSTGRES_PASSWORD` no debe quedar como `solarbot` ni como placeholder. Usa el valor generado con `openssl rand -hex 24` para evitar caracteres problematicos dentro del `DATABASE_URL`.
+- `OECE_ENABLED=true` activa Contratos Menores hasta 8 UIT usando el buscador publico oficial `prod6`.
 
 ## 5. Crear secretos de Telegram
 
@@ -161,7 +169,7 @@ docker compose --env-file .env.production -f docker-compose.yml -f docker-compos
 Luego haz una corrida controlada contra SEACE:
 
 ```bash
-docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.prod.yml run --rm -e SEACE_MAX_PAGES=1 app python -m app.main --mode once --keywords "solar" --departments "TACNA"
+docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.prod.yml run --rm -e SEACE_MAX_PAGES=1 -e OECE_MAX_PAGES=1 app python -m app.main --mode once --keywords "solar,electrico" --departments "CUSCO,PUNO,MADRE DE DIOS"
 ```
 
 Revisa lo encontrado:

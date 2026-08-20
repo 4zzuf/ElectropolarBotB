@@ -17,7 +17,8 @@ from app.database.repository import (
     save_processed_opportunity,
     start_scan_run,
 )
-from app.database.session import SessionLocal, init_db
+from app.database.migrations import current_schema_version
+from app.database.session import SessionLocal, engine, init_db
 from app.notifications.message_templates import daily_summary, opportunity_alert
 from app.notifications.telegram_bot import TelegramNotifier
 from app.reports.opportunities import export_opportunities_csv, print_opportunities
@@ -72,7 +73,14 @@ def run_once(search_keywords: list[str] | None = None, departments: list[str] | 
                 if _should_send_telegram_alert(classification.priority, saved.already_alerted):
                     message = opportunity_alert(opportunity, classification.matches)
                     try:
-                        asyncio.run(TelegramNotifier().send_message(message, opportunity.get("seace_url")))
+                        asyncio.run(
+                            TelegramNotifier().send_message(
+                                message,
+                                seace_url=opportunity.get("seace_url"),
+                                requirement_url=opportunity.get("requirement_url"),
+                                quote_url=opportunity.get("quote_url"),
+                            )
+                        )
                         record_telegram_alert(session, saved.opportunity.id, message, sent=True)
                         opportunity["telegram_alert"] = "sent"
                         alert_counts["sent"] += 1
@@ -266,6 +274,7 @@ def main() -> None:
             "send-summary",
             "list",
             "export-csv",
+            "migrate-db",
             "list-regions",
             "list-keywords",
         ),
@@ -294,6 +303,9 @@ def main() -> None:
     elif args.mode == "export-csv":
         csv_path = export_opportunities_csv()
         logger.info("Resultados exportados a %s", csv_path)
+    elif args.mode == "migrate-db":
+        init_db()
+        logger.info("Migraciones aplicadas. Version de esquema: %s", current_schema_version(engine))
     elif args.mode == "list-regions":
         _print_regions()
     elif args.mode == "list-keywords":

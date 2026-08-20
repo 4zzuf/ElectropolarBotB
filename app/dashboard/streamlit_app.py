@@ -22,6 +22,8 @@ DEFAULT_COLUMNS = [
     "score",
     "seace_code",
     "seace_url",
+    "requirement_url",
+    "quote_url",
 ]
 
 
@@ -49,6 +51,8 @@ def _load_opportunities() -> pd.DataFrame:
                 "score": item.score,
                 "seace_code": item.seace_code,
                 "seace_url": item.seace_url,
+                "requirement_url": item.requirement_url,
+                "quote_url": item.quote_url,
             }
             for item in rows
         ],

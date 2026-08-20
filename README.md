@@ -55,14 +55,21 @@ TELEGRAM_SUMMARY_PRIORITIES=media,baja
 TELEGRAM_SUMMARY_LIMIT=15
 TELEGRAM_ERROR_ALERTS=true
 SEACE_HEADLESS=true
-ATTENDABLE_REGIONS=Lima,Arequipa,Cusco,Puno,Junin
+ATTENDABLE_REGIONS=Cusco,Puno,Madre de Dios,Arequipa,Apurimac,Ayacucho,Moquegua,Tacna
 ATTRACTIVE_AMOUNT=50000
 DATA_DIR=data
 SEACE_SEARCH_KEYWORDS=solar
-SEACE_DEPARTMENTS=
+SEACE_DEPARTMENTS=CUSCO,PUNO,MADRE DE DIOS,AREQUIPA,APURIMAC,AYACUCHO,MOQUEGUA,TACNA
 SEACE_SOURCE=openegocio
 SEACE_OPENEGOCIO_BASE_URL=https://prod4.seace.gob.pe:8086/api/oportunidades
 SEACE_OBJECT_CODES=62,63,64,65
+OECE_ENABLED=true
+OECE_BASE_URL=https://prod6.seace.gob.pe/v1/s8uit-services
+OECE_PUBLIC_BASE_URL=https://prod6.seace.gob.pe/buscador-publico/contrataciones
+OECE_PAGE_SIZE=50
+OECE_MAX_PAGES=0
+OECE_FETCH_DETAILS=true
+OECE_FETCH_FILES=true
 SEACE_REQUEST_DELAY_SECONDS=2
 SEACE_REQUEST_TIMEOUT_SECONDS=60
 SCAN_INTERVAL_HOURS=3
@@ -76,17 +83,20 @@ SEACE_CAPTURE_DETAIL_URLS=false
 RESULTS_CSV_PATH=data/processed/opportunities.csv
 ```
 
-`SEACE_DEPARTMENTS` vacio busca en todo el Peru. Para filtrar por regiones/departamentos de SEACE:
+`SEACE_DEPARTMENTS` define la zona objetivo. Para Electropolar se prioriza sur y aledanos:
 
 ```env
-SEACE_DEPARTMENTS=TACNA,CUSCO,PUNO
+SEACE_DEPARTMENTS=CUSCO,PUNO,MADRE DE DIOS,AREQUIPA,APURIMAC,AYACUCHO,MOQUEGUA,TACNA
 SEACE_SEARCH_KEYWORDS=solar,panel solar,luminaria solar
 ```
+
+`OECE_ENABLED=true` consulta el buscador público oficial de Contratos Menores o Iguales a 8 UIT en `prod6.seace.gob.pe`. El scraper pagina resultados, consulta el detalle público de cada contrato y, cuando existe, adjunta el enlace público de descarga del requerimiento.
 
 ## Comandos utiles
 
 ```bash
 python -m app.main --mode init-db
+python -m app.main --mode migrate-db
 python -m app.main --mode test-telegram
 python -m app.main --mode telegram-chat-id
 python -m app.main --mode once
@@ -180,6 +190,10 @@ Healthcheck local:
 ```bash
 python -m app.health
 ```
+
+## Migraciones
+
+`python -m app.main --mode migrate-db` aplica las migraciones pendientes y registra la version en `schema_migrations`. El bot tambien ejecuta este paso al iniciar, asi que SQLite local sigue funcionando sin pasos extra y PostgreSQL queda preparado para cambios de esquema controlados.
 
 ## Tests
 

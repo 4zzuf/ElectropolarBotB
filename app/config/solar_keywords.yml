@@ -12,6 +12,14 @@ alta_prioridad:
   - farola solar
   - iluminacion solar
   - electrificacion rural solar
+  - materiales electricos
+  - material electrico
+  - suministros electricos
+  - equipos electricos
+  - conductores electricos
+  - cables electricos
+  - transformador electrico
+  - tableros electricos
 media_prioridad:
   - bateria
   - banco de baterias

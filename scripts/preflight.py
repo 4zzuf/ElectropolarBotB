@@ -23,6 +23,7 @@ REQUIRED_PATHS = (
     "scripts/backup_postgres.sh",
     "app/main.py",
     "app/health.py",
+    "app/database/migrations.py",
 )
 
 PRODUCTION_SECRET_FILES = (
@@ -169,7 +170,9 @@ def check_env(reporter: Reporter, env_file: Path, production: bool) -> dict[str,
         telegram_enabled = env.get("TELEGRAM_ENABLED", "").lower() == "true"
         has_token = bool(env.get("TELEGRAM_BOT_TOKEN") or env.get("TELEGRAM_BOT_TOKEN_FILE"))
         has_chat = bool(env.get("TELEGRAM_CHAT_ID") or env.get("TELEGRAM_CHAT_ID_FILE"))
-        if telegram_enabled and not (has_token and has_chat):
+        if not telegram_enabled:
+            reporter.warn("Telegram esta desactivado; no se enviaran alertas")
+        elif not (has_token and has_chat):
             reporter.warn("Telegram esta activo pero faltan token/chat id")
         else:
             reporter.ok("Configuracion local de Telegram no bloquea pruebas")
@@ -187,6 +190,17 @@ def check_env(reporter: Reporter, env_file: Path, production: bool) -> dict[str,
             reporter.fail(f"{key} debe ser >= {minimum}")
         else:
             reporter.ok(f"{key} tiene valor valido")
+
+    oece_enabled = env.get("OECE_ENABLED", "true").lower() == "true"
+    oece_base_url = env.get("OECE_BASE_URL", "https://prod6.seace.gob.pe/v1/s8uit-services")
+    if oece_enabled and "prod4.seace.gob.pe:8086/api/contratosMenores" in oece_base_url:
+        reporter.fail("OECE_ENABLED=true no debe usar el endpoint prod4 contratosMenores; usa prod6 /v1/s8uit-services")
+    elif oece_enabled and "prod6.seace.gob.pe/v1/s8uit-services" in oece_base_url:
+        reporter.ok("OECE publico prod6 habilitado")
+    elif oece_enabled:
+        reporter.ok("OECE_ENABLED=true con endpoint configurado")
+    else:
+        reporter.warn("OECE_ENABLED=false deja fuera Contratos Menores <= 8 UIT")
 
     return env
 

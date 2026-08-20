@@ -17,10 +17,22 @@ class TelegramChat:
     username: str | None = None
 
 
-def build_action_keyboard(seace_url: str | None = None) -> InlineKeyboardMarkup | None:
-    if not seace_url:
+def build_action_keyboard(
+    seace_url: str | None = None,
+    requirement_url: str | None = None,
+    quote_url: str | None = None,
+) -> InlineKeyboardMarkup | None:
+    buttons: list[list[InlineKeyboardButton]] = []
+    if requirement_url:
+        buttons.append([InlineKeyboardButton("📄 Descargar Requerimiento", url=requirement_url)])
+    if quote_url:
+        buttons.append([InlineKeyboardButton("💼 Enviar Cotización", url=quote_url)])
+    elif seace_url:
+        buttons.append([InlineKeyboardButton("Ver en SEACE / OECE", url=seace_url)])
+
+    if not buttons:
         return None
-    return InlineKeyboardMarkup([[InlineKeyboardButton("Ver en SEACE", url=seace_url)]])
+    return InlineKeyboardMarkup(buttons)
 
 
 class TelegramNotifier:
@@ -53,14 +65,21 @@ class TelegramNotifier:
             )
         return list(chats.values())
 
-    async def send_message(self, text: str, seace_url: str | None = None) -> int:
+    async def send_message(
+        self,
+        text: str,
+        seace_url: str | None = None,
+        requirement_url: str | None = None,
+        quote_url: str | None = None,
+    ) -> int:
         app = self._application(require_chat=True)
+        keyboard = build_action_keyboard(seace_url=seace_url, requirement_url=requirement_url, quote_url=quote_url)
         async with app:
             message = await app.bot.send_message(
                 chat_id=self.chat_id,
                 text=text,
                 parse_mode=ParseMode.HTML,
-                reply_markup=build_action_keyboard(seace_url),
+                reply_markup=keyboard,
                 disable_web_page_preview=True,
             )
         return message.message_id

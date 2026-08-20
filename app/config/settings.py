@@ -44,12 +44,22 @@ class Settings:
     telegram_bot_token: str = _env("TELEGRAM_BOT_TOKEN")
     telegram_chat_id: str = _env("TELEGRAM_CHAT_ID")
     seace_headless: bool = os.getenv("SEACE_HEADLESS", "true").lower() == "true"
-    attendable_regions: list[str] = field(default_factory=lambda: _csv(os.getenv("ATTENDABLE_REGIONS")))
+    attendable_regions: list[str] = field(
+        default_factory=lambda: _csv(
+            os.getenv("ATTENDABLE_REGIONS", "Cusco,Puno,Madre de Dios,Arequipa,Apurimac,Ayacucho,Moquegua,Tacna")
+        )
+    )
     attractive_amount: float = float(os.getenv("ATTRACTIVE_AMOUNT", "50000"))
     data_dir: Path = Path(os.getenv("DATA_DIR", "data"))
     keywords_path: Path = Path(os.getenv("KEYWORDS_PATH", "app/config/solar_keywords.yml"))
-    search_keywords: list[str] = field(default_factory=lambda: _csv(os.getenv("SEACE_SEARCH_KEYWORDS", "solar")))
-    seace_departments: list[str] = field(default_factory=lambda: _csv(os.getenv("SEACE_DEPARTMENTS")))
+    search_keywords: list[str] = field(
+        default_factory=lambda: _csv(os.getenv("SEACE_SEARCH_KEYWORDS", "solar,electricos,materiales electricos,electrico"))
+    )
+    seace_departments: list[str] = field(
+        default_factory=lambda: _csv(
+            os.getenv("SEACE_DEPARTMENTS", "CUSCO,PUNO,MADRE DE DIOS,AREQUIPA,APURIMAC,AYACUCHO,MOQUEGUA,TACNA")
+        )
+    )
     seace_source: str = os.getenv("SEACE_SOURCE", "openegocio")
     seace_openegocio_base_url: str = os.getenv(
         "SEACE_OPENEGOCIO_BASE_URL",
@@ -77,6 +87,19 @@ class Settings:
     telegram_summary_limit: int = int(os.getenv("TELEGRAM_SUMMARY_LIMIT", "15"))
     telegram_error_alerts: bool = _bool(os.getenv("TELEGRAM_ERROR_ALERTS"), True)
     telegram_enabled: bool = _bool(os.getenv("TELEGRAM_ENABLED"), True)
+    oece_enabled: bool = _bool(os.getenv("OECE_ENABLED"), True)
+    oece_base_url: str = os.getenv(
+        "OECE_BASE_URL",
+        "https://prod6.seace.gob.pe/v1/s8uit-services",
+    )
+    oece_public_base_url: str = os.getenv(
+        "OECE_PUBLIC_BASE_URL",
+        "https://prod6.seace.gob.pe/buscador-publico/contrataciones",
+    )
+    oece_page_size: int = int(os.getenv("OECE_PAGE_SIZE", "50"))
+    oece_max_pages: int = int(os.getenv("OECE_MAX_PAGES", "0"))
+    oece_fetch_details: bool = _bool(os.getenv("OECE_FETCH_DETAILS"), True)
+    oece_fetch_files: bool = _bool(os.getenv("OECE_FETCH_FILES"), True)
 
 
 settings = Settings()

@@ -1,3 +1,5 @@
+import requests
+
 from app.seace.scraper import SearchQuery, SeaceScraper
 
 
@@ -73,3 +75,149 @@ def test_normalize_openegocio_row_maps_api_fields():
     assert opportunity["region"] == "TACNA"
     assert opportunity["estimated_amount"] == ""
     assert "1218601" in opportunity["seace_url"]
+
+
+def test_normalize_oece_row_maps_api_fields():
+    row = {
+        "idContrato": 72260,
+        "desContratacion": "CM-1312-2026-BIENES-UA-UNALM",
+        "nomEntidad": "UNIVERSIDAD NACIONAL AGRARIA LA MOLINA",
+        "nomObjetoContrato": "Bien",
+        "desObjetoContrato": "PANEL SOLAR",
+        "fecPublica": "15/06/2026 14:55:28",
+        "fecFinCotizacion": "17/06/2026 12:00:00",
+        "nomEstadoContrato": "En Evaluacion",
+        "cotizar": True,
+    }
+    detail = {
+        "uitContratoCompletoProjection": {
+            "idContrato": 72260,
+            "desCcmn": "ADQUISICION DE UNA UNIDAD DE PANEL SOLAR DE 400 W",
+        },
+        "uitContratoItemProjectionList": [
+            {
+                "nomCubso": "PANEL SOLAR DE 400 W",
+                "descripcionItem": "Potencia nominal minima 400 W",
+                "nomDistrito": "LIMA/LIMA/LA MOLINA",
+            }
+        ],
+    }
+    files = [{"idContratoArchivo": 282562, "nombre": "PC 1312.pdf"}]
+
+    opportunity = SeaceScraper._normalize_oece_row(row, SearchQuery(keyword="solar"), detail=detail, files=files)
+
+    assert opportunity["source"] == "oece_contratos_menores"
+    assert opportunity["seace_code"] == "CM-1312-2026-BIENES-UA-UNALM#72260"
+    assert opportunity["title"] == "PANEL SOLAR"
+    assert opportunity["entity_name"] == "UNIVERSIDAD NACIONAL AGRARIA LA MOLINA"
+    assert opportunity["region"] == "LIMA"
+    assert opportunity["procedure_type"] == "Contratacion Menor (<= 8 UIT) - En Evaluacion"
+    assert opportunity["publication_date"] == "15/06/2026 14:55:28"
+    assert opportunity["deadline"] == "17/06/2026 12:00:00"
+    assert opportunity["seace_url"].endswith("/72260")
+    assert opportunity["requirement_url"].endswith("/archivo/archivos-publico/descargar-archivo-contrato/282562")
+    assert opportunity["quote_url"].endswith("/72260")
+
+
+def test_search_oece_uses_public_prod6_flow(monkeypatch):
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+            self.ok = True
+            self.status_code = 200
+            self.text = ""
+            self.url = "https://prod6.seace.gob.pe"
+
+        def json(self):
+            return self.payload
+
+    def fake_get(url, params=None, **kwargs):
+        if url.endswith("/buscadorpublico/contrataciones/buscador"):
+            assert params["codigo_departamento"] == "15"
+            return Response(
+                {
+                    "data": [
+                        {
+                            "idContrato": 72260,
+                            "desContratacion": "CM-1312-2026-BIENES-UA-UNALM",
+                            "nomEntidad": "UNIVERSIDAD NACIONAL AGRARIA LA MOLINA",
+                            "nomObjetoContrato": "Bien",
+                            "desObjetoContrato": "PANEL SOLAR",
+                            "fecPublica": "15/06/2026 14:55:28",
+                            "fecFinCotizacion": "17/06/2026 12:00:00",
+                        }
+                    ],
+                    "pageable": {"pageNumber": 1, "pageSize": 50, "totalElements": 1},
+                }
+            )
+        if url.endswith("/buscadorpublico/contrataciones/listar-completo"):
+            assert params == {"id_contrato": "72260"}
+            return Response({"uitContratoItemProjectionList": [{"nomDistrito": "LIMA/LIMA/LA MOLINA"}]})
+        if "/archivo/archivos-publico/listar-archivos-contrato/72260/" in url:
+            return Response([{"idContratoArchivo": 282562, "nombre": "PC 1312.pdf"}])
+        raise AssertionError(f"Unexpected URL {url}")
+
+    monkeypatch.setattr("app.seace.scraper.requests.get", fake_get)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_enabled", True)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_page_size", 50)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_max_pages", 0)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_fetch_details", True)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_fetch_files", True)
+
+    results = SeaceScraper()._search_oece_contratos_menores(SearchQuery(keyword="solar", department="LIMA"))
+
+    assert len(results) == 1
+    assert results[0]["seace_code"] == "CM-1312-2026-BIENES-UA-UNALM#72260"
+    assert results[0]["requirement_url"].endswith("/282562")
+
+
+def test_oece_unauthorized_is_logged_and_omitted(monkeypatch, caplog):
+    class Response:
+        status_code = 401
+        ok = False
+        text = '{"error":"unauthorized"}'
+
+        def json(self):
+            return {"error": "unauthorized"}
+
+    monkeypatch.setattr("app.seace.scraper.requests.get", lambda *args, **kwargs: Response())
+    monkeypatch.setattr("app.seace.scraper.settings.oece_enabled", True)
+
+    with caplog.at_level("ERROR"):
+        results = SeaceScraper()._search_oece_contratos_menores(SearchQuery(keyword="solar", department="LIMA"))
+
+    assert results == []
+    assert "HTTP 401" in caplog.text
+
+
+def test_openegocio_request_error_skips_object_code(monkeypatch, caplog):
+    monkeypatch.setattr("app.seace.scraper.settings.seace_object_codes", ["62"])
+    monkeypatch.setattr("app.seace.scraper.settings.seace_request_delay_seconds", 0)
+
+    def fail(*args, **kwargs):
+        raise requests.ConnectionError("SEACE unavailable")
+
+    monkeypatch.setattr("app.seace.scraper.requests.get", fail)
+
+    with caplog.at_level("ERROR"):
+        results = SeaceScraper()._search_openegocio(SearchQuery(keyword="solar", department="LIMA"))
+
+    assert results == []
+    assert "No se pudo consultar SEACE OpenNegocio" in caplog.text
+
+
+def test_openegocio_http_error_skips_object_code(monkeypatch, caplog):
+    class Response:
+        ok = False
+        status_code = 503
+        text = "service unavailable"
+
+    monkeypatch.setattr("app.seace.scraper.settings.seace_object_codes", ["62"])
+    monkeypatch.setattr("app.seace.scraper.settings.seace_request_delay_seconds", 0)
+    monkeypatch.setattr("app.seace.scraper.requests.get", lambda *args, **kwargs: Response())
+
+    with caplog.at_level("WARNING"):
+        results = SeaceScraper()._search_openegocio(SearchQuery(keyword="solar", department="LIMA"))
+
+    assert results == []
+    assert "HTTP 503" in caplog.text

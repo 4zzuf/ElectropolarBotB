@@ -7,22 +7,31 @@ from typing import Any
 def opportunity_alert(opportunity: dict[str, Any], matches: list[Any] | None = None) -> str:
     match_lines = "\n".join(
         f"- Coincide con {escape(str(m.keyword))} ({escape(str(m.match_type))})" for m in matches or []
-    ) or "- Coincidencia solar detectada"
+    ) or "- Coincidencia detectada"
+
+    is_oece = opportunity.get("source") == "oece_contratos_menores" or "8 UIT" in str(opportunity.get("procedure_type", ""))
+    header = "🚨 NUEVO REQUERIMIENTO OECE (Hasta 8 UIT)" if is_oece else "Nueva oportunidad solar en SEACE"
+    actions = (
+        "- Descargar requerimiento / TdR\n- Preparar cotización rápida\n- Enviar propuestas en portal OECE"
+        if is_oece
+        else "- Revisar bases\n- Confirmar stock/proveedor\n- Preparar propuesta técnica"
+    )
+
     return (
-        "Nueva oportunidad solar en SEACE\n\n"
-        f"Entidad: {_value(opportunity.get('entity_name'), 'No indicada')}\n"
-        f"Codigo SEACE: {_value(opportunity.get('seace_code'), 'No indicado')}\n"
-        f"Region: {_value(opportunity.get('region'), 'No indicada')}\n"
-        f"Objeto: {_value(opportunity.get('object_type'), 'No indicado')}\n"
-        f"Descripcion: {_value(opportunity.get('title') or opportunity.get('description'), 'Sin descripcion')}\n"
-        f"Monto estimado: {_value(opportunity.get('estimated_amount'), 'No indicado')}\n"
-        f"Prioridad: {escape(str(opportunity.get('priority') or '').upper())}\n"
-        f"Puntaje: {escape(str(opportunity.get('score', 0)))}/100\n"
-        f"Fecha limite: {_value(opportunity.get('deadline'), 'No indicada')}\n\n"
-        "Motivo:\n"
+        f"<b>{header}</b>\n\n"
+        f"<b>Entidad:</b> {_value(opportunity.get('entity_name'), 'No indicada')}\n"
+        f"<b>Código / ID:</b> {_value(opportunity.get('seace_code'), 'No indicado')}\n"
+        f"<b>Región:</b> {_value(opportunity.get('region'), 'No indicada')}\n"
+        f"<b>Objeto:</b> {_value(opportunity.get('object_type'), 'No indicado')}\n"
+        f"<b>Descripción:</b> {_value(opportunity.get('title') or opportunity.get('description'), 'Sin descripción')}\n"
+        f"<b>Monto estimado:</b> {_value(opportunity.get('estimated_amount'), 'Hasta 8 UIT / No indicado')}\n"
+        f"<b>Prioridad:</b> {escape(str(opportunity.get('priority') or '').upper())}\n"
+        f"<b>Puntaje:</b> {escape(str(opportunity.get('score', 0)))}/100\n"
+        f"<b>Fecha límite:</b> {_value(opportunity.get('deadline'), 'No indicada')}\n\n"
+        "<b>Motivo:</b>\n"
         f"{match_lines}\n\n"
-        "Acciones:\n"
-        "- Revisar bases\n- Confirmar stock/proveedor\n- Preparar propuesta tecnica"
+        "<b>Acciones:</b>\n"
+        f"{actions}"
     )
 
 

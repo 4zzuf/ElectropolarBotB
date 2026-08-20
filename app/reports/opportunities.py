@@ -22,6 +22,8 @@ EXPORT_COLUMNS = [
     "estimated_amount",
     "title",
     "seace_url",
+    "requirement_url",
+    "quote_url",
     "source",
 ]
 
@@ -87,5 +89,7 @@ def _row(item: Opportunity) -> dict[str, object]:
         "estimated_amount": item.estimated_amount,
         "title": item.title,
         "seace_url": item.seace_url,
+        "requirement_url": item.requirement_url,
+        "quote_url": item.quote_url,
         "source": item.source,
     }
