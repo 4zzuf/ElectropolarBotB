@@ -231,6 +231,11 @@ def send_summary() -> None:
             "title": item.title,
             "entity_name": item.entity_name,
             "score": item.score,
+            "deadline": item.deadline,
+            "seace_code": item.seace_code,
+            "seace_url": item.seace_url,
+            "requirement_url": item.requirement_url,
+            "quote_url": item.quote_url,
         }
         for item in opportunities
     ]

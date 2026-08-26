@@ -36,14 +36,62 @@ def opportunity_alert(opportunity: dict[str, Any], matches: list[Any] | None = N
 
 
 def daily_summary(opportunities: list[dict[str, Any]]) -> str:
-    lines = ["Resumen diario SolarBot SEACE", ""]
-    for item in opportunities:
+    items = _dedupe_summary_items(opportunities)
+    lines = [f"<b>Resumen diario SolarBot SEACE</b> ({len(items)})", ""]
+    for index, item in enumerate(items, start=1):
+        priority = escape(str(item.get("priority", "baja")).upper())
+        score = escape(str(item.get("score", 0)))
+        title = _truncate(str(item.get("title") or "Sin titulo"), 90)
+        entity = _truncate(str(item.get("entity_name") or "Sin entidad"), 45)
+        deadline = item.get("deadline")
+        date_part = f" | vence {_value(deadline, '')}" if deadline else ""
+        title_part = _link(title, _best_url(item))
         lines.append(
-            f"- [{escape(str(item.get('priority', 'baja')).upper())}] "
-            f"{_value(item.get('title'), 'Sin titulo')} - {_value(item.get('entity_name'), 'Sin entidad')}"
+            f"{index}. <b>{priority}</b> {title_part}\n"
+            f"   {escape(entity)} | {score}/100{date_part}"
         )
+    if not items:
+        lines.append("Sin oportunidades para resumir.")
     return "\n".join(lines)
 
 
 def _value(value: Any, fallback: str) -> str:
     return escape(str(value or fallback))
+
+
+def _best_url(item: dict[str, Any]) -> str:
+    for key in ("requirement_url", "quote_url", "seace_url"):
+        url = str(item.get(key) or "").strip()
+        if url.startswith(("http://", "https://")):
+            return url
+    return ""
+
+
+def _link(text: str, url: str) -> str:
+    escaped_text = escape(text)
+    if not url:
+        return escaped_text
+    return f'<a href="{escape(url, quote=True)}">{escaped_text}</a>'
+
+
+def _truncate(text: str, limit: int) -> str:
+    clean = " ".join(str(text or "").split())
+    if len(clean) <= limit:
+        return clean
+    return clean[: limit - 1].rstrip() + "…"
+
+
+def _dedupe_summary_items(opportunities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[tuple[str, str, str]] = set()
+    items: list[dict[str, Any]] = []
+    for item in opportunities:
+        key = (
+            str(item.get("seace_code") or "").strip().upper(),
+            str(item.get("title") or "").strip().upper(),
+            str(item.get("entity_name") or "").strip().upper(),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(item)
+    return items
