@@ -90,10 +90,10 @@ def save_processed_opportunity(
     return SaveResult(opportunity=db_opportunity, created=created, already_alerted=already_alerted)
 
 
-def has_sent_telegram_alert(session: Session, opportunity_id: str) -> bool:
+def has_sent_telegram_alert(session: Session, opportunity_id: str, channel: str = "Telegram") -> bool:
     stmt = select(Alert.id).where(
         Alert.opportunity_id == opportunity_id,
-        Alert.channel == "Telegram",
+        Alert.channel == channel,
         Alert.status == "enviado",
     )
     return session.execute(stmt).first() is not None
@@ -104,11 +104,12 @@ def record_telegram_alert(
     opportunity_id: str,
     message: str,
     sent: bool,
+    channel: str = "Telegram",
 ) -> None:
     session.add(
         Alert(
             opportunity_id=opportunity_id,
-            channel="Telegram",
+            channel=channel,
             sent_at=datetime.now(timezone.utc) if sent else None,
             message=message,
             status="enviado" if sent else "fallido",

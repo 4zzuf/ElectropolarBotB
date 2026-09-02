@@ -54,6 +54,11 @@ TELEGRAM_SUMMARY_ENABLED=true
 TELEGRAM_SUMMARY_PRIORITIES=media,baja
 TELEGRAM_SUMMARY_LIMIT=15
 TELEGRAM_ERROR_ALERTS=true
+CIVIL_TELEGRAM_CHAT_ID=
+CIVIL_SEARCH_KEYWORDS=obra civil,construccion,carretera,puente,pavimento,vereda,saneamiento,agua potable,alcantarillado,expediente tecnico
+CIVIL_KEYWORDS_PATH=app/config/civil_keywords.yml
+CIVIL_TELEGRAM_ALERT_PRIORITIES=alta
+CIVIL_TELEGRAM_SUMMARY_PRIORITIES=media,baja
 SEACE_HEADLESS=true
 ATTENDABLE_REGIONS=Cusco,Puno,Madre de Dios,Arequipa,Apurimac,Ayacucho,Moquegua,Tacna
 ATTRACTIVE_AMOUNT=50000
@@ -178,6 +183,16 @@ Los backups se guardan en `backups/` y se retienen por defecto 14 dias. PostgreS
 5. Copia el id deseado en `TELEGRAM_CHAT_ID`.
 6. Activa `TELEGRAM_ENABLED=true`.
 7. Ejecuta `python -m app.main --mode test-telegram`.
+
+Para un segundo perfil civil, esa persona debe escribirle primero al bot y luego se configura su chat id aparte:
+
+```env
+CIVIL_TELEGRAM_CHAT_ID=987654321
+CIVIL_SEARCH_KEYWORDS=obra civil,construccion,carretera,puente,pavimento,vereda,saneamiento,agua potable,alcantarillado,expediente tecnico
+CIVIL_KEYWORDS_PATH=app/config/civil_keywords.yml
+```
+
+El perfil principal mantiene `TELEGRAM_CHAT_ID` y `app/config/solar_keywords.yml`; el perfil civil usa `CIVIL_TELEGRAM_CHAT_ID` y `app/config/civil_keywords.yml`. Cada uno recibe solo lo que su clasificador marque segun sus keywords y prioridades.
 
 Cuando `TELEGRAM_ENABLED=true`, el modo `once` y el scheduler envian alertas para prioridades incluidas en `TELEGRAM_ALERT_PRIORITIES`. Por defecto:
 

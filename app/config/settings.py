@@ -43,6 +43,22 @@ class Settings:
     database_url: str = _env("DATABASE_URL", "sqlite:///solarbot.db")
     telegram_bot_token: str = _env("TELEGRAM_BOT_TOKEN")
     telegram_chat_id: str = _env("TELEGRAM_CHAT_ID")
+    civil_telegram_chat_id: str = _env("CIVIL_TELEGRAM_CHAT_ID")
+    civil_keywords_path: Path = Path(os.getenv("CIVIL_KEYWORDS_PATH", "app/config/civil_keywords.yml"))
+    civil_search_keywords: list[str] = field(
+        default_factory=lambda: _csv(
+            os.getenv(
+                "CIVIL_SEARCH_KEYWORDS",
+                "obra civil,construccion,carretera,puente,pavimento,vereda,saneamiento,agua potable,alcantarillado,expediente tecnico",
+            )
+        )
+    )
+    civil_telegram_alert_priorities: list[str] = field(
+        default_factory=lambda: _csv(os.getenv("CIVIL_TELEGRAM_ALERT_PRIORITIES", "alta"))
+    )
+    civil_telegram_summary_priorities: list[str] = field(
+        default_factory=lambda: _csv(os.getenv("CIVIL_TELEGRAM_SUMMARY_PRIORITIES", "media,baja"))
+    )
     seace_headless: bool = os.getenv("SEACE_HEADLESS", "true").lower() == "true"
     attendable_regions: list[str] = field(
         default_factory=lambda: _csv(

@@ -7,6 +7,7 @@ from app.database.models import Alert, Base, Opportunity, ScanRun
 from app.database.repository import (
     RunStats,
     finish_scan_run,
+    has_sent_telegram_alert,
     record_telegram_alert,
     save_processed_opportunity,
     start_scan_run,
@@ -59,6 +60,19 @@ def test_record_telegram_alert_marks_existing_opportunity_as_alerted():
 
     assert again.already_alerted is True
     assert session.scalar(select(Alert.status)) == "enviado"
+
+
+def test_telegram_alerts_are_tracked_per_profile_channel():
+    session = _session()
+    raw = {"source": "seace", "seace_code": "LP-004-2026", "title": "Puente vehicular"}
+    classification = ClassificationResult(priority="alta", action="alertar_telegram_inmediato", score=70)
+    score = ScoreResult(final_score=90, recommendation="Postular urgente")
+
+    saved = save_processed_opportunity(session, raw, classification, score)
+    record_telegram_alert(session, saved.opportunity.id, "mensaje civil", sent=True, channel="Telegram:civil")
+
+    assert has_sent_telegram_alert(session, saved.opportunity.id, "Telegram:civil") is True
+    assert has_sent_telegram_alert(session, saved.opportunity.id, "Telegram") is False
 
 
 def test_scan_run_records_stats():

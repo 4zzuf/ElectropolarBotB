@@ -36,7 +36,7 @@ def build_action_keyboard(
 
 
 class TelegramNotifier:
-    def __init__(self, token: str | None = None, chat_id: str | None = None) -> None:
+    def __init__(self, token: str | None = None, chat_id: str | int | None = None) -> None:
         self.token = token or settings.telegram_bot_token
         self.chat_id = chat_id or settings.telegram_chat_id
 

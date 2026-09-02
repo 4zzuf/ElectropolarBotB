@@ -1,6 +1,6 @@
 import pytest
 
-from app.notifications.message_templates import daily_summary
+from app.notifications.message_templates import daily_summary, opportunity_alert
 from app.notifications.telegram_bot import TelegramNotifier, build_action_keyboard
 
 
@@ -65,6 +65,26 @@ def test_daily_summary_deduplicates_exact_items():
 
     assert "Resumen diario SolarBot SEACE</b> (1)" in message
     assert message.count("Panel solar") == 1
+
+
+def test_opportunity_alert_uses_civil_profile_copy():
+    message = opportunity_alert(
+        {
+            "profile_name": "civil",
+            "source": "seace",
+            "entity_name": "Municipalidad",
+            "seace_code": "AS-001",
+            "region": "CUSCO",
+            "object_type": "Servicio",
+            "title": "Construccion de puente vehicular",
+            "priority": "alta",
+            "score": 70,
+        }
+    )
+
+    assert "Nueva oportunidad civil en SEACE" in message
+    assert "Nueva oportunidad solar" not in message
+    assert "Revisar alcance, ubicacion y metrados" in message
 
 
 def test_telegram_notifier_requires_token():

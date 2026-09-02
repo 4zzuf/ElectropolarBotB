@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from app.classifier.keyword_matcher import KeywordMatch, KeywordMatcher, PRIORITY_ORDER
@@ -31,6 +32,10 @@ class ClassificationResult:
 class OpportunityClassifier:
     def __init__(self, matcher: KeywordMatcher | None = None) -> None:
         self.matcher = matcher or KeywordMatcher(settings.keywords_path)
+
+    @classmethod
+    def from_keywords(cls, keywords_path: str | Path) -> OpportunityClassifier:
+        return cls(KeywordMatcher(keywords_path))
 
     def classify(self, opportunity: dict[str, Any]) -> ClassificationResult:
         matches = self.matcher.find_matches(

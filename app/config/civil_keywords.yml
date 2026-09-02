@@ -1,0 +1,43 @@
+alta_prioridad:
+  - obra civil
+  - construccion
+  - infraestructura vial
+  - carretera
+  - camino vecinal
+  - puente
+  - pavimento
+  - pavimentacion
+  - pistas
+  - veredas
+  - losa deportiva
+  - muro de contencion
+  - concreto armado
+  - saneamiento
+  - alcantarillado
+  - agua potable
+  - drenaje pluvial
+  - defensa riberena
+media_prioridad:
+  - mantenimiento vial
+  - expediente tecnico
+  - supervision de obra
+  - consultoria de obra
+  - elaboracion de expediente
+  - topografia
+  - afirmado
+  - movimiento de tierras
+  - maquinaria pesada
+baja_prioridad:
+  - cemento
+  - agregados
+  - fierro corrugado
+  - ladrillo
+  - calamina
+  - material de construccion
+descartar:
+  - software
+  - alimentos
+  - medicamentos
+  - material medico
+  - limpieza
+  - vigilancia

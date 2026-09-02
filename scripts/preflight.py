@@ -202,6 +202,14 @@ def check_env(reporter: Reporter, env_file: Path, production: bool) -> dict[str,
     else:
         reporter.warn("OECE_ENABLED=false deja fuera Contratos Menores <= 8 UIT")
 
+    civil_chat = env.get("CIVIL_TELEGRAM_CHAT_ID") or env.get("CIVIL_TELEGRAM_CHAT_ID_FILE")
+    if civil_chat:
+        civil_keywords_path = ROOT / env.get("CIVIL_KEYWORDS_PATH", "app/config/civil_keywords.yml")
+        if civil_keywords_path.exists():
+            reporter.ok("Perfil civil Telegram habilitado con keywords propias")
+        else:
+            reporter.fail(f"CIVIL_KEYWORDS_PATH no existe: {civil_keywords_path}")
+
     return env
 
 

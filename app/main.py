@@ -13,6 +13,7 @@ from app.database.models import Opportunity
 from app.database.repository import (
     RunStats,
     finish_scan_run,
+    has_sent_telegram_alert,
     record_telegram_alert,
     save_processed_opportunity,
     start_scan_run,
@@ -20,6 +21,7 @@ from app.database.repository import (
 from app.database.migrations import current_schema_version
 from app.database.session import SessionLocal, engine, init_db
 from app.notifications.message_templates import daily_summary, opportunity_alert
+from app.notifications.profiles import NotificationProfile, notification_profiles, search_keywords_for_profiles
 from app.notifications.telegram_bot import TelegramNotifier
 from app.reports.opportunities import export_opportunities_csv, print_opportunities
 from app.scoring.opportunity_score import ScoreResult, score_opportunity
@@ -33,10 +35,14 @@ logger = get_logger(__name__)
 def run_once(search_keywords: list[str] | None = None, departments: list[str] | None = None) -> list[dict[str, object]]:
     """Run one public scan, classify, persist, and alert results."""
     init_db()
-    classifier = OpportunityClassifier()
+    profiles = notification_profiles()
+    profile_classifiers = {
+        profile.name: OpportunityClassifier.from_keywords(profile.keywords_path) for profile in profiles
+    }
+    classifier = profile_classifiers["electropolar"]
     scraper = SeaceScraper()
     date_to = date.today()
-    queries = _build_queries(search_keywords, departments, date_to)
+    queries = _build_queries(search_keywords_for_profiles(search_keywords), departments, date_to)
     processed: list[dict[str, object]] = []
     run_id: str | None = None
     stats = RunStats()
@@ -70,25 +76,53 @@ def run_once(search_keywords: list[str] | None = None, departments: list[str] | 
                 opportunity["created"] = saved.created
                 priority_counts[classification.priority] += 1
 
-                if _should_send_telegram_alert(classification.priority, saved.already_alerted):
-                    message = opportunity_alert(opportunity, classification.matches)
-                    try:
-                        asyncio.run(
-                            TelegramNotifier().send_message(
-                                message,
-                                seace_url=opportunity.get("seace_url"),
-                                requirement_url=opportunity.get("requirement_url"),
-                                quote_url=opportunity.get("quote_url"),
+                for profile in profiles:
+                    profile_classification = (
+                        classification
+                        if profile.name == "electropolar"
+                        else profile_classifiers[profile.name].classify(opportunity)
+                    )
+                    already_alerted = has_sent_telegram_alert(session, saved.opportunity.id, profile.alert_channel)
+                    if _should_send_profile_telegram_alert(profile, profile_classification.priority, already_alerted):
+                        profile_opportunity = dict(opportunity)
+                        profile_opportunity["profile_name"] = profile.name
+                        profile_opportunity["priority"] = profile_classification.priority
+                        if profile.name != "electropolar":
+                            profile_opportunity["score"] = profile_classification.score
+                        message = opportunity_alert(profile_opportunity, profile_classification.matches)
+                        try:
+                            asyncio.run(
+                                TelegramNotifier(chat_id=profile.chat_id).send_message(
+                                    message,
+                                    seace_url=opportunity.get("seace_url"),
+                                    requirement_url=opportunity.get("requirement_url"),
+                                    quote_url=opportunity.get("quote_url"),
+                                )
                             )
-                        )
-                        record_telegram_alert(session, saved.opportunity.id, message, sent=True)
-                        opportunity["telegram_alert"] = "sent"
-                        alert_counts["sent"] += 1
-                    except Exception:
-                        record_telegram_alert(session, saved.opportunity.id, message, sent=False)
-                        opportunity["telegram_alert"] = "failed"
-                        alert_counts["failed"] += 1
-                        logger.exception("No se pudo enviar alerta Telegram para %s", saved.opportunity.id)
+                            record_telegram_alert(
+                                session,
+                                saved.opportunity.id,
+                                message,
+                                sent=True,
+                                channel=profile.alert_channel,
+                            )
+                            opportunity[f"telegram_alert_{profile.name}"] = "sent"
+                            alert_counts["sent"] += 1
+                        except Exception:
+                            record_telegram_alert(
+                                session,
+                                saved.opportunity.id,
+                                message,
+                                sent=False,
+                                channel=profile.alert_channel,
+                            )
+                            opportunity[f"telegram_alert_{profile.name}"] = "failed"
+                            alert_counts["failed"] += 1
+                            logger.exception(
+                                "No se pudo enviar alerta Telegram para %s al perfil %s",
+                                saved.opportunity.id,
+                                profile.name,
+                            )
 
                 processed.append(opportunity)
 
@@ -209,38 +243,65 @@ async def _print_telegram_chat_ids() -> None:
 
 
 def send_summary() -> None:
-    if not _telegram_ready() or not settings.telegram_summary_enabled:
+    if not _telegram_token_ready() or not settings.telegram_summary_enabled:
         logger.info("Resumen Telegram no enviado: Telegram deshabilitado o sin credenciales")
         return
-    priorities = set(settings.telegram_summary_priorities)
     with SessionLocal() as session:
+        for profile in notification_profiles():
+            payload = _summary_payload(session, profile)
+            if not payload:
+                logger.info("No hay oportunidades para resumen Telegram del perfil %s", profile.name)
+                continue
+            title = "Resumen diario Civil SEACE" if profile.name == "civil" else "Resumen diario SolarBot SEACE"
+            asyncio.run(TelegramNotifier(chat_id=profile.chat_id).send_message(daily_summary(payload, title=title)))
+            logger.info("Resumen Telegram enviado al perfil %s con %s oportunidades", profile.name, len(payload))
+
+
+def _summary_payload(session, profile: NotificationProfile) -> list[dict[str, object]]:
+    if profile.name == "electropolar":
         opportunities = list(
             session.scalars(
                 select(Opportunity)
-                .where(Opportunity.priority.in_(priorities))
+                .where(Opportunity.priority.in_(profile.summary_priorities))
                 .order_by(Opportunity.score.desc(), Opportunity.created_at.desc())
                 .limit(settings.telegram_summary_limit)
             ).all()
         )
-    if not opportunities:
-        logger.info("No hay oportunidades para resumen Telegram")
-        return
-    payload = [
-        {
-            "priority": item.priority,
-            "title": item.title,
-            "entity_name": item.entity_name,
-            "score": item.score,
-            "deadline": item.deadline,
-            "seace_code": item.seace_code,
-            "seace_url": item.seace_url,
-            "requirement_url": item.requirement_url,
-            "quote_url": item.quote_url,
-        }
-        for item in opportunities
-    ]
-    asyncio.run(TelegramNotifier().send_message(daily_summary(payload)))
-    logger.info("Resumen Telegram enviado con %s oportunidades", len(opportunities))
+        return [_telegram_summary_item(item, item.priority, item.score) for item in opportunities]
+
+    classifier = OpportunityClassifier.from_keywords(profile.keywords_path)
+    candidates = list(
+        session.scalars(select(Opportunity).order_by(Opportunity.created_at.desc()).limit(300)).all()
+    )
+    payload: list[dict[str, object]] = []
+    for item in candidates:
+        classification = classifier.classify(
+            {
+                "title": item.title,
+                "description": item.description,
+                "object_type": item.object_type,
+            }
+        )
+        if classification.priority not in profile.summary_priorities:
+            continue
+        payload.append(_telegram_summary_item(item, classification.priority, classification.score))
+        if len(payload) >= settings.telegram_summary_limit:
+            break
+    return payload
+
+
+def _telegram_summary_item(item: Opportunity, priority: str, score: int) -> dict[str, object]:
+    return {
+        "priority": priority,
+        "title": item.title,
+        "entity_name": item.entity_name,
+        "score": score,
+        "deadline": item.deadline,
+        "seace_code": item.seace_code,
+        "seace_url": item.seace_url,
+        "requirement_url": item.requirement_url,
+        "quote_url": item.quote_url,
+    }
 
 
 def _send_admin_warning(message: str) -> None:
@@ -256,12 +317,20 @@ def _telegram_ready() -> bool:
     return settings.telegram_enabled and bool(settings.telegram_bot_token and settings.telegram_chat_id)
 
 
-def _should_send_telegram_alert(priority: str, already_alerted: bool) -> bool:
+def _telegram_token_ready() -> bool:
+    return settings.telegram_enabled and bool(settings.telegram_bot_token)
+
+
+def _should_send_profile_telegram_alert(
+    profile: NotificationProfile,
+    priority: str,
+    already_alerted: bool,
+) -> bool:
     if already_alerted:
         return False
-    if not _telegram_ready():
+    if not _telegram_token_ready() or not profile.chat_id:
         return False
-    if priority not in settings.telegram_alert_priorities:
+    if priority not in profile.alert_priorities:
         return False
     return True
 

@@ -138,6 +138,18 @@ printf '%s' 'CHAT_ID_REAL' > secrets/telegram_chat_id.txt
 chmod 600 secrets/telegram_chat_id.txt
 ```
 
+Para activar un perfil civil separado, esa persona tambien debe escribirle primero al bot. Vuelve a ejecutar `telegram-chat-id`, copia su `chat_id` y agregalo a `.env.production`:
+
+```env
+CIVIL_TELEGRAM_CHAT_ID=CHAT_ID_ING_CIVIL
+CIVIL_SEARCH_KEYWORDS=obra civil,construccion,carretera,puente,pavimento,vereda,saneamiento,agua potable,alcantarillado,expediente tecnico
+CIVIL_KEYWORDS_PATH=app/config/civil_keywords.yml
+CIVIL_TELEGRAM_ALERT_PRIORITIES=alta
+CIVIL_TELEGRAM_SUMMARY_PRIORITIES=media,baja
+```
+
+No mezcles los chat ids en `secrets/telegram_chat_id.txt`: ese secreto queda para Electropolar. El perfil civil se clasifica con `app/config/civil_keywords.yml` y envia solo al chat civil configurado.
+
 ## 6. Preflight antes de levantar produccion
 
 Este chequeo revisa archivos, `.gitignore`, YAML, `.env.production`, secrets y Docker:

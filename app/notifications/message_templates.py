@@ -10,12 +10,9 @@ def opportunity_alert(opportunity: dict[str, Any], matches: list[Any] | None = N
     ) or "- Coincidencia detectada"
 
     is_oece = opportunity.get("source") == "oece_contratos_menores" or "8 UIT" in str(opportunity.get("procedure_type", ""))
-    header = "🚨 NUEVO REQUERIMIENTO OECE (Hasta 8 UIT)" if is_oece else "Nueva oportunidad solar en SEACE"
-    actions = (
-        "- Descargar requerimiento / TdR\n- Preparar cotización rápida\n- Enviar propuestas en portal OECE"
-        if is_oece
-        else "- Revisar bases\n- Confirmar stock/proveedor\n- Preparar propuesta técnica"
-    )
+    is_civil = str(opportunity.get("profile_name") or "").lower() == "civil"
+    header = _alert_header(is_oece, is_civil)
+    actions = _alert_actions(is_oece, is_civil)
 
     return (
         f"<b>{header}</b>\n\n"
@@ -35,9 +32,9 @@ def opportunity_alert(opportunity: dict[str, Any], matches: list[Any] | None = N
     )
 
 
-def daily_summary(opportunities: list[dict[str, Any]]) -> str:
+def daily_summary(opportunities: list[dict[str, Any]], title: str = "Resumen diario SolarBot SEACE") -> str:
     items = _dedupe_summary_items(opportunities)
-    lines = [f"<b>Resumen diario SolarBot SEACE</b> ({len(items)})", ""]
+    lines = [f"<b>{escape(title)}</b> ({len(items)})", ""]
     for index, item in enumerate(items, start=1):
         priority = escape(str(item.get("priority", "baja")).upper())
         score = escape(str(item.get("score", 0)))
@@ -57,6 +54,24 @@ def daily_summary(opportunities: list[dict[str, Any]]) -> str:
 
 def _value(value: Any, fallback: str) -> str:
     return escape(str(value or fallback))
+
+
+def _alert_header(is_oece: bool, is_civil: bool) -> str:
+    if is_oece:
+        return "🚨 NUEVO REQUERIMIENTO OECE CIVIL (Hasta 8 UIT)" if is_civil else "🚨 NUEVO REQUERIMIENTO OECE (Hasta 8 UIT)"
+    return "Nueva oportunidad civil en SEACE" if is_civil else "Nueva oportunidad solar en SEACE"
+
+
+def _alert_actions(is_oece: bool, is_civil: bool) -> str:
+    if is_civil:
+        return (
+            "- Descargar requerimiento / TdR\n"
+            "- Revisar alcance, ubicacion y metrados\n"
+            "- Preparar cotizacion o propuesta tecnica"
+        )
+    if is_oece:
+        return "- Descargar requerimiento / TdR\n- Preparar cotización rápida\n- Enviar propuestas en portal OECE"
+    return "- Revisar bases\n- Confirmar stock/proveedor\n- Preparar propuesta técnica"
 
 
 def _best_url(item: dict[str, Any]) -> str:
