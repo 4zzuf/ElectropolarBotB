@@ -126,6 +126,14 @@ Cada corrida `once` exporta los resultados a `data/processed/opportunities.csv`.
 - Los errores de corrida se notifican si `TELEGRAM_ERROR_ALERTS=true`.
 - Cada corrida queda registrada en `scan_runs` con estado, filtros, conteos y alertas enviadas/fallidas.
 
+Las solicitudes OECE (busquedas, detalles y archivos) respetan `SEACE_REQUEST_DELAY_SECONDS`
+entre respuestas y la siguiente solicitud de la misma corrida. Ante HTTP 401, 403 o 429,
+OECE no vuelve a consultarse en esa corrida; SEACE continua. La siguiente corrida vuelve
+a intentar OECE. Un error OECE deja el estado `partial`, conserva el primer error y su
+`RequestId` cuando existe, y envia un aviso administrativo si `TELEGRAM_ERROR_ALERTS=true`.
+Esto reduce las rafagas y hace visible una consulta incompleta; no elimina una restriccion
+de acceso del portal ni demuestra que un HTTP 403 sea causado por exceso de solicitudes.
+
 El dashboard permite filtrar, revisar oportunidades, cambiar estados comerciales y ver ultimas corridas.
 
 Estados comerciales:

@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from datetime import date, timedelta
 from collections import Counter
+from html import escape
 import yaml
 from sqlalchemy import select
 
@@ -137,12 +138,22 @@ def run_once(search_keywords: list[str] | None = None, departments: list[str] | 
             alerts_failed=alert_counts["failed"],
         )
         with SessionLocal() as session:
-            finish_scan_run(session, run_id, "success", stats)
+            finish_scan_run(
+                session, run_id, "partial" if scraper.oece_error else "success", stats,
+                error_message=scraper.oece_error,
+            )
 
         logger.info("Oportunidades procesadas: %s", len(processed))
         csv_path = export_opportunities_csv()
         logger.info("Resultados exportados a %s", csv_path)
-        if not processed:
+        if scraper.oece_error:
+            logger.warning("Corrida parcial: %s", scraper.oece_error)
+            _send_admin_warning(
+                "SolarBot SEACE: corrida parcial. OECE no se pudo consultar completamente.\n"
+                f"{escape(scraper.oece_error)}\n"
+                f"Oportunidades procesadas: {len(processed)}. No equivale a cero resultados OECE."
+            )
+        elif not processed:
             _send_admin_warning("SolarBot SEACE no encontro oportunidades en la ultima corrida.")
         return processed
     except Exception as exc:

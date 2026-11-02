@@ -1,3 +1,6 @@
+import json
+
+import pytest
 import requests
 
 from app.seace.scraper import SearchQuery, SeaceScraper
@@ -158,6 +161,7 @@ def test_search_oece_uses_public_prod6_flow(monkeypatch):
         raise AssertionError(f"Unexpected URL {url}")
 
     monkeypatch.setattr("app.seace.scraper.requests.get", fake_get)
+    monkeypatch.setattr("app.seace.scraper.settings.seace_request_delay_seconds", 0)
     monkeypatch.setattr("app.seace.scraper.settings.oece_enabled", True)
     monkeypatch.setattr("app.seace.scraper.settings.oece_page_size", 50)
     monkeypatch.setattr("app.seace.scraper.settings.oece_max_pages", 0)
@@ -221,3 +225,111 @@ def test_openegocio_http_error_skips_object_code(monkeypatch, caplog):
 
     assert results == []
     assert "HTTP 503" in caplog.text
+
+
+def _oece_response(status, payload):
+    response = requests.Response()
+    response.status_code = status
+    response.url = "https://prod6.seace.gob.pe/test"
+    response._content = json.dumps(payload).encode()
+    return response
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_oece_rejection_stops_remaining_queries_but_keeps_seace(monkeypatch, status):
+    calls = []
+
+    def reject(url, **kwargs):
+        calls.append(url)
+        return _oece_response(status, {"message": "Forbidden", "RequestId": "request-123"})
+
+    monkeypatch.setattr("app.seace.scraper.requests.get", reject)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_enabled", True)
+    monkeypatch.setattr("app.seace.scraper.settings.seace_source", "openegocio")
+    monkeypatch.setattr(SeaceScraper, "_search_openegocio", lambda self, query: [{"title": query.keyword}])
+    scraper = SeaceScraper()
+
+    assert scraper.search(SearchQuery("solar", "CUSCO")) == [{"title": "solar"}]
+    assert scraper.search(SearchQuery("electrico", "PUNO")) == [{"title": "electrico"}]
+    assert len(calls) == 1
+    assert f"HTTP {status}" in scraper.oece_error
+    assert "request-123" in scraper.oece_error
+
+    # A new scan can retry the source; a rejection does not disable it permanently.
+    SeaceScraper().search(SearchQuery("solar", "CUSCO"))
+    assert len(calls) == 2
+
+
+def test_oece_delay_applies_to_search_details_and_files(monkeypatch):
+    clock = [10.0]
+    starts = []
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    def get(url, **kwargs):
+        starts.append(clock[0])
+        clock[0] += 0.25
+        return _oece_response(200, [])
+
+    monkeypatch.setattr("app.seace.scraper.requests.get", get)
+    monkeypatch.setattr("app.seace.scraper.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("app.seace.scraper.time.sleep", sleep)
+    monkeypatch.setattr("app.seace.scraper.settings.seace_request_delay_seconds", 2)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_enabled", True)
+    scraper = SeaceScraper()
+    scraper._search_oece_contratos_menores(SearchQuery("solar"))
+    scraper._fetch_oece_detail("123")
+    scraper._fetch_oece_files("123")
+
+    assert starts == [10.0, 12.25, 14.5, 16.75]
+    assert sleeps == [2, 2, 2]
+
+
+def test_oece_rejected_detail_keeps_listing_but_skips_files_and_next_page(monkeypatch):
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append(url)
+        if len(calls) == 1:
+            return _oece_response(200, {
+                "data": [{"idContrato": 123, "desObjetoContrato": "Panel solar"}],
+                "pageable": {"totalElements": 2},
+            })
+        return _oece_response(403, {"RequestId": "blocked-detail"})
+
+    monkeypatch.setattr("app.seace.scraper.requests.get", get)
+    monkeypatch.setattr("app.seace.scraper.settings.seace_request_delay_seconds", 0)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_enabled", True)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_page_size", 1)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_max_pages", 0)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_fetch_details", True)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_fetch_files", True)
+    scraper = SeaceScraper()
+
+    results = scraper._search_oece_contratos_menores(SearchQuery("solar"))
+
+    assert len(calls) == 2
+    assert results[0]["title"] == "Panel solar"
+    assert results[0]["requirement_url"] is None
+    assert "blocked-detail" in scraper.oece_error
+
+
+@pytest.mark.parametrize("failure", ["connection", "invalid_json", "invalid_shape"])
+def test_oece_errors_are_not_treated_as_empty_success(monkeypatch, failure):
+    def get(url, **kwargs):
+        if failure == "connection":
+            raise requests.ConnectionError("unavailable")
+        response = _oece_response(200, {"unexpected": True})
+        if failure == "invalid_json":
+            response._content = b"not JSON"
+        return response
+
+    monkeypatch.setattr("app.seace.scraper.requests.get", get)
+    monkeypatch.setattr("app.seace.scraper.settings.oece_enabled", True)
+    scraper = SeaceScraper()
+
+    assert scraper._search_oece_contratos_menores(SearchQuery("solar")) == []
+    assert scraper.oece_error is not None

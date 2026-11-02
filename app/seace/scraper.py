@@ -46,6 +46,9 @@ class SeaceScraper:
 
     def __init__(self, headless: bool | None = None) -> None:
         self.headless = settings.seace_headless if headless is None else headless
+        self.oece_error: str | None = None
+        self._oece_blocked = False
+        self._oece_last_request_finished: float | None = None
 
     def search(self, query: SearchQuery, sources: Iterable[SeaceSource] = PUBLIC_SOURCES) -> list[dict[str, object]]:
         results: list[dict[str, object]] = []
@@ -55,6 +58,7 @@ class SeaceScraper:
             try:
                 results.extend(self._search_oece_contratos_menores(query))
             except Exception:
+                self._record_oece_error("OECE: error inesperado durante la consulta; revisar logs")
                 logger.exception("No se pudo consultar la fuente OECE Contratos Menores")
 
         # 2. Consultar SEACE / Openegocio
@@ -85,7 +89,7 @@ class SeaceScraper:
         return results
 
     def _search_oece_contratos_menores(self, query: SearchQuery) -> list[dict[str, object]]:
-        if not settings.oece_enabled:
+        if not settings.oece_enabled or self._oece_blocked:
             return []
         logger.info(
             "Consultando OECE Contratos Menores (<= 8 UIT): keyword=%s departamento=%s",
@@ -114,6 +118,7 @@ class SeaceScraper:
                 break
             rows = _payload_rows(payload)
             if rows is None:
+                self._record_oece_error("OECE: formato de resultados inesperado")
                 logger.warning(
                     "OECE Contratos Menores devolvio formato inesperado: %s; se omite la fuente",
                     type(payload).__name__,
@@ -137,6 +142,14 @@ class SeaceScraper:
         return [item for item in results if self._has_identity(item)]
 
     def _get_oece_json(self, url: str, params: dict[str, object] | None = None) -> object | None:
+        if self._oece_blocked:
+            return None
+        if self._oece_last_request_finished is not None:
+            remaining = max(0, settings.seace_request_delay_seconds) - (
+                time.monotonic() - self._oece_last_request_finished
+            )
+            if remaining > 0:
+                time.sleep(remaining)
         try:
             response = requests.get(
                 url,
@@ -145,8 +158,25 @@ class SeaceScraper:
                 headers=self._oece_headers(),
             )
         except requests.RequestException:
+            self._record_oece_error(f"OECE: error de conexion en {url}")
             logger.exception("No se pudo consultar OECE Contratos Menores: %s", url)
             return None
+        finally:
+            self._oece_last_request_finished = time.monotonic()
+
+        if not response.ok:
+            message = f"OECE HTTP {response.status_code} en {url}"
+            try:
+                error_payload = response.json()
+                request_id = error_payload.get("RequestId") if isinstance(error_payload, dict) else None
+                if request_id and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,100}", str(request_id)):
+                    message += f" (RequestId={request_id})"
+            except ValueError:
+                pass
+            self._record_oece_error(message)
+            if response.status_code in (401, 403, 429):
+                self._oece_blocked = True
+                logger.error("%s. No se repetiran solicitudes OECE en esta corrida", message)
 
         if response.status_code == 401:
             logger.error(
@@ -164,8 +194,13 @@ class SeaceScraper:
         try:
             return response.json()
         except ValueError:
+            self._record_oece_error(f"OECE: JSON invalido en {url}")
             logger.exception("OECE Contratos Menores devolvio JSON invalido: %s", response.url)
             return None
+
+    def _record_oece_error(self, message: str) -> None:
+        if self.oece_error is None:
+            self.oece_error = message
 
     def _fetch_oece_detail(self, contract_id: str) -> dict[str, object] | None:
         if not contract_id:
